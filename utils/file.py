@@ -5,6 +5,7 @@ import logging
 from typing import List, Optional
 from pathlib import Path
 from fastapi import UploadFile, status
+from config import settings
 from utils.exceptions import AppError
 
 logger = logging.getLogger(__name__)
@@ -97,15 +98,20 @@ def cleanup_expired_uploads(upload_dir: str, max_age_seconds: int = 3600) -> int
         logger.info(f"TTL sweep removed {removed} orphaned file(s) from {upload_dir}")
     return removed
 
-async def save_upload_file(upload_file: UploadFile, upload_dir: str, max_image_size: int = 3 * 1024 * 1024, max_pdf_size: int = 15 * 1024 * 1024) -> str:
+async def save_upload_file(
+    upload_file: UploadFile,
+    upload_dir: str,
+    max_image_size: Optional[int] = None,
+    max_pdf_size: Optional[int] = None,
+) -> str:
     """
     Save an uploaded file and return its path
     
     Args:
         upload_file: The uploaded file
         upload_dir: Directory to save the file
-        max_image_size: Maximum allowed image size in bytes (default: 3MB)
-        max_pdf_size: Maximum allowed PDF size in bytes (default: 15MB)
+        max_image_size: Maximum allowed image size in bytes (defaults to settings.MAX_IMAGE_SIZE_MB)
+        max_pdf_size: Maximum allowed document/PDF size in bytes (defaults to settings.MAX_DOCUMENT_SIZE_MB)
         
     Returns:
         str: Path to the saved file
@@ -113,6 +119,10 @@ async def save_upload_file(upload_file: UploadFile, upload_dir: str, max_image_s
     Raises:
         HTTPException: If file type is not allowed or size exceeds limits
     """
+    if max_image_size is None:
+        max_image_size = settings.MAX_IMAGE_SIZE_MB * 1024 * 1024
+    if max_pdf_size is None:
+        max_pdf_size = settings.MAX_DOCUMENT_SIZE_MB * 1024 * 1024
     if not upload_file.filename:
         raise AppError(
             status_code=status.HTTP_400_BAD_REQUEST,

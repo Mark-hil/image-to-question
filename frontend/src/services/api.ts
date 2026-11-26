@@ -88,6 +88,15 @@ export const api = {
     return data.user;
   },
 
+  async getMyLatestQuestions(token: string) {
+    const res = await fetch(`${API_BASE_URL}/questions/my-latest`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to recover latest questions");
+    return data;
+  },
+
   // Question Generation
   async uploadAndGenerate(
     files: File | File[],
@@ -565,6 +574,237 @@ export const api = {
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || data.detail || "Failed to fetch tenant usage.");
     return data;
+  },
+
+  // Admin Console Endpoints
+  async getAdminStats(token: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/stats`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to load admin statistics.");
+    return data;
+  },
+
+  async listAdminUsers(token: string, search?: string, tier?: string) {
+    const params = new URLSearchParams();
+    if (search) params.append("search", search);
+    if (tier && tier !== "all") params.append("tier", tier);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const res = await fetch(`${API_BASE_URL}/admin/users${qs}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to load users.");
+    return data.users;
+  },
+
+  async createAdminUser(
+    token: string,
+    payload: { email: string; password: string; full_name?: string; tier: string; is_admin: boolean }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/admin/users`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to create user.");
+    return data.user;
+  },
+
+  async updateAdminUser(
+    token: string,
+    userId: string,
+    payload: {
+      full_name?: string;
+      tier?: string;
+      is_admin?: boolean;
+      is_active?: boolean;
+      new_password?: string;
+      reset_quota?: boolean;
+      monthly_generations_used?: number;
+      monthly_questions_generated?: number;
+    }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/admin/users/${userId}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to update user.");
+    return data.user;
+  },
+
+  async getAdminUserDetail(token: string, userId: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/users/${userId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to load user details.");
+    return data;
+  },
+
+  async exportAdminUsersCsv(token: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/users/export`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error("Failed to export users CSV.");
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "qgen_educators_export.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
+  async deleteAdminUser(token: string, userId: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/users/${userId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to delete user.");
+    return data;
+  },
+
+  async listAdminQuizzes(token: string, search?: string, educationLevel?: string) {
+    const params = new URLSearchParams();
+    if (search) params.append("search", search);
+    if (educationLevel && educationLevel !== "all") params.append("education_level", educationLevel);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const res = await fetch(`${API_BASE_URL}/admin/quizzes${qs}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to load quizzes.");
+    return data.quizzes;
+  },
+
+  async getAdminQuizDetail(token: string, quizId: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/quizzes/${quizId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to load quiz details.");
+    return data.quiz;
+  },
+
+  async deleteAdminQuiz(token: string, quizId: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/quizzes/${quizId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to delete quiz.");
+    return data;
+  },
+
+  async listAdminTenants(token: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/tenants`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to load B2B tenants.");
+    return data.tenants;
+  },
+
+  async updateAdminTenant(
+    token: string,
+    tenantId: string,
+    payload: { name?: string; tier?: string; monthly_quota?: number; is_active?: boolean }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/admin/tenants/${tenantId}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to update tenant.");
+    return data.tenant;
+  },
+
+  async listAdminTenantKeys(token: string, tenantId: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/tenants/${tenantId}/api-keys`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to load tenant API keys.");
+    return data;
+  },
+
+  async createAdminTenantKey(token: string, tenantId: string, name: string, rateLimitRpm: number = 60) {
+    const res = await fetch(`${API_BASE_URL}/admin/tenants/${tenantId}/api-keys`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ name, rate_limit_rpm: rateLimitRpm }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to create API key.");
+    return data.api_key;
+  },
+
+  async updateAdminApiKey(
+    token: string,
+    keyId: string,
+    payload: { name?: string; rate_limit_rpm?: number; is_active?: boolean }
+  ) {
+    const res = await fetch(`${API_BASE_URL}/admin/api-keys/${keyId}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to update API key.");
+    return data.api_key;
+  },
+
+  async getAdminSystemStatus(token: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/system`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to load system status.");
+    return data;
+  },
+
+  async purgeAdminUploads(token: string) {
+    const res = await fetch(`${API_BASE_URL}/admin/system/purge-uploads`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to purge uploads.");
+    return data;
+  },
+
+  async listAdminAuditLogs(token: string, targetType?: string) {
+    const qs = targetType && targetType !== "all" ? `?target_type=${encodeURIComponent(targetType)}` : "";
+    const res = await fetch(`${API_BASE_URL}/admin/audit-logs${qs}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to load audit logs.");
+    return data.audit_logs;
   },
 };
 

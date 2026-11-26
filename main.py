@@ -30,8 +30,9 @@ UPLOAD_DIR = settings.UPLOAD_DIR
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 # Import after environment setup
-from database import engine, Base, init_db
-from routers import upload, generate, upload_and_generate, questions, tenant, billing, auth, quizzes, tasks, education_levels
+from database import engine, Base, init_db, async_session_maker
+from routers import upload, generate, upload_and_generate, questions, tenant, billing, auth, quizzes, tasks, education_levels, admin
+from utils.auth import ensure_admin_user
 
 async def _periodic_upload_cleanup() -> None:
     """Periodically sweep orphaned temporary files from UPLOAD_DIR."""
@@ -57,6 +58,19 @@ async def lifespan(app: FastAPI):
         # Initialize database with timeout protection
         await asyncio.wait_for(init_db(), timeout=60)  # 60 second timeout
         logger.info("Database initialized successfully")
+
+        # Auto-seed or promote Admin account if ADMIN_EMAIL & ADMIN_PASSWORD are provided
+        if settings.ADMIN_EMAIL and settings.ADMIN_PASSWORD:
+            try:
+                async with async_session_maker() as db:
+                    await ensure_admin_user(
+                        db,
+                        email=settings.ADMIN_EMAIL,
+                        password=settings.ADMIN_PASSWORD,
+                        full_name=settings.ADMIN_FULL_NAME,
+                    )
+            except Exception as admin_err:
+                logger.error(f"Failed to auto-seed admin user: {admin_err}")
         
     except asyncio.TimeoutError:
         logger.error("Database initialization timed out after 60 seconds")
@@ -122,8 +136,8 @@ def custom_openapi():
 app.openapi = custom_openapi
 
 # Maximum file sizes in bytes
-MAX_IMAGE_SIZE = 3 * 1024 * 1024  # 3 MB
-MAX_PDF_SIZE = 15 * 1024 * 1024  # 15 MB
+MAX_IMAGE_SIZE = settings.MAX_IMAGE_SIZE_MB * 1024 * 1024
+MAX_PDF_SIZE = settings.MAX_DOCUMENT_SIZE_MB * 1024 * 1024
 
 # Add CORS middleware - must be before other middleware
 app.add_middleware(
@@ -212,7 +226,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 content={
                     "error_code": "FILE_TOO_LARGE",
-                    "message": "File is too large. Images must be ≤3 MB and PDFs must be ≤15 MB.",
+                    "message": f"File is too large. Images must be ≤{settings.MAX_IMAGE_SIZE_MB} MB and Documents/PDFs must be ≤{settings.MAX_DOCUMENT_SIZE_MB} MB.",
                     "details": None
                 }
             )
@@ -276,6 +290,11 @@ app.include_router(
     education_levels.router,
     prefix="/api",
     tags=["Education Levels"]
+)
+app.include_router(
+    admin.router,
+    prefix="/api/admin",
+    tags=["Admin Console"]
 )
 
 # Health check endpoint

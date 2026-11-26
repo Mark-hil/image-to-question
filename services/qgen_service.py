@@ -371,9 +371,12 @@ def generate_questions_from_content(
     effective_temp = 0.6 if mode == "exam" else 0.5
 
     remaining = total_needed
-    while remaining > 0:
+    max_batch_loops = total_batches + 3
+    batch_loop_count = 0
+    while remaining > 0 and batch_loop_count < max_batch_loops:
+        batch_loop_count += 1
         chunk_count = min(BATCH_SIZE, remaining)
-        batch_idx = len(all_processed) // BATCH_SIZE
+        batch_idx = min(total_batches - 1, len(all_processed) // BATCH_SIZE)
         prompt = build_prompt(
             text=text,
             refined_text=refined_text,
@@ -407,7 +410,7 @@ def generate_questions_from_content(
                         }
                     ],
                     temperature=effective_temp,
-                    max_tokens=2048,
+                    max_tokens=4096,
                     top_p=0.9,
                     stream=False,
                     stop=None,
@@ -535,7 +538,7 @@ def generate_questions_from_content(
         if not batch_success:
             break
             
-        remaining -= chunk_count
+        remaining = total_needed - len(all_processed)
 
     if not all_processed:
         return json.dumps([{"error": "Failed to generate questions"}])

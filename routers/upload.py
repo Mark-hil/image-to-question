@@ -20,12 +20,12 @@ from utils.file import save_upload_file
 @router.post("/files")
 async def upload_files(
     request: Request,
-    files: List[UploadFile] = File(..., description="List of files to upload. Images must be ≤3MB, PDFs must be ≤15MB.")
+    files: List[UploadFile] = File(..., description="List of files to upload. Images must be ≤10MB, Documents/PDFs must be ≤100MB.")
 ):
     """
     Handle both image and PDF uploads with size limits:
-    - Images: Maximum 3MB
-    - PDFs: Maximum 15MB
+    - Images: Maximum 10MB (configurable via MAX_IMAGE_SIZE_MB)
+    - Documents/PDFs: Maximum 100MB (configurable via MAX_DOCUMENT_SIZE_MB)
     """
     if not files:
         raise AppError(
@@ -38,7 +38,7 @@ async def upload_files(
     content_length = request.headers.get('content-length')
     if content_length:
         content_length = int(content_length)
-        if content_length > 16 * 1024 * 1024:  # 16MB (slightly more than max PDF size to be safe)
+        if content_length > (settings.MAX_DOCUMENT_SIZE_MB + 10) * 1024 * 1024:
             raise AppError(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 error_code="REQUEST_TOO_LARGE",
@@ -57,8 +57,6 @@ async def upload_files(
             file_path = await save_upload_file(
                 file, 
                 UPLOAD_DIR,
-                max_image_size=3 * 1024 * 1024,  # 3MB
-                max_pdf_size=15 * 1024 * 1024    # 15MB
             )
             saved_files.append({
                 "filename": file.filename,

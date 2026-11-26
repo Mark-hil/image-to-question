@@ -115,3 +115,61 @@ async def get_optional_current_user(
         return await get_current_user(token=token, db=db)
     except HTTPException:
         return None
+
+
+async def get_current_admin_user(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """FastAPI dependency that ensures the authenticated user has admin privileges."""
+    is_admin = bool(getattr(current_user, "is_admin", False) or (current_user.tier or "").lower() == "admin")
+    if not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator privileges are required to access this resource.",
+        )
+    return current_user
+
+
+async def ensure_admin_user(
+    db: AsyncSession,
+    email: str,
+    password: Optional[str] = None,
+    full_name: Optional[str] = None,
+) -> User:
+    """
+    Create or promote an admin user account idempotently.
+    If the email already exists, promotes it to admin (and updates password/name if provided).
+    """
+    clean_email = email.strip().lower()
+    if not clean_email:
+        raise ValueError("Admin email cannot be empty.")
+
+    result = await db.execute(select(User).where(User.email == clean_email))
+    user = result.scalar_one_or_none()
+
+    if user:
+        user.is_admin = True
+        user.tier = "admin"
+        user.is_active = True
+        if full_name:
+            user.full_name = full_name
+        if password:
+            user.hashed_password = hash_password(password)
+        logger.info(f"Updated/promoted admin account: {clean_email}")
+    else:
+        if not password or len(password) < 6:
+            raise ValueError("A password of at least 6 characters is required to create a new admin user.")
+        user = User(
+            email=clean_email,
+            hashed_password=hash_password(password),
+            full_name=full_name or "System Administrator",
+            tier="admin",
+            is_admin=True,
+            is_active=True,
+        )
+        db.add(user)
+        logger.info(f"Created new admin account: {clean_email}")
+
+    await db.commit()
+    await db.refresh(user)
+    return user

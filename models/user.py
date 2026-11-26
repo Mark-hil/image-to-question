@@ -19,6 +19,7 @@ class User(Base):
     monthly_generations_used = Column(Integer, default=0, nullable=False, comment="Generations used in current billing cycle")
     monthly_questions_generated = Column(Integer, default=0, nullable=False, comment="Total questions generated in current billing cycle")
     quota_reset_at = Column(DateTime(timezone=True), nullable=True, comment="Start timestamp of current 30-day quota cycle")
+    is_admin = Column(Boolean, default=False, nullable=False, comment="Whether user has system administrator privileges")
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
@@ -26,10 +27,12 @@ class User(Base):
     def to_dict(self) -> Dict[str, Any]:
         from datetime import timezone, timedelta
         from utils.usage_limits import USER_TIER_LIMITS, USER_TIER_MAX_QUESTIONS, USER_TIER_MAX_MONTHLY_QUESTIONS
-        tier = (self.tier or "free").lower()
-        monthly_limit = USER_TIER_LIMITS.get(tier, USER_TIER_LIMITS["free"])
-        max_questions = USER_TIER_MAX_QUESTIONS.get(tier, USER_TIER_MAX_QUESTIONS["free"])
-        monthly_questions_limit = USER_TIER_MAX_MONTHLY_QUESTIONS.get(tier, USER_TIER_MAX_MONTHLY_QUESTIONS["free"])
+        is_admin = bool(getattr(self, "is_admin", False) or (self.tier or "").lower() == "admin")
+        raw_tier = (self.tier or "free").lower()
+        effective_tier = "admin" if is_admin else raw_tier
+        monthly_limit = USER_TIER_LIMITS.get(effective_tier, USER_TIER_LIMITS["free"])
+        max_questions = USER_TIER_MAX_QUESTIONS.get(effective_tier, USER_TIER_MAX_QUESTIONS["free"])
+        monthly_questions_limit = USER_TIER_MAX_MONTHLY_QUESTIONS.get(effective_tier, USER_TIER_MAX_MONTHLY_QUESTIONS["free"])
         used = self.monthly_generations_used or 0
         remaining = max(0, monthly_limit - used)
         questions_used = self.monthly_questions_generated or 0
@@ -46,7 +49,8 @@ class User(Base):
             "id": self.id,
             "email": self.email,
             "full_name": self.full_name,
-            "tier": self.tier,
+            "tier": "admin" if is_admin else self.tier,
+            "is_admin": is_admin,
             "paystack_customer_code": self.paystack_customer_code,
             "monthly_generations_used": used,
             "monthly_limit": monthly_limit,
@@ -55,7 +59,7 @@ class User(Base):
             "monthly_questions_generated": questions_used,
             "monthly_questions_limit": monthly_questions_limit,
             "total_questions_remaining": questions_remaining,
-            "is_quota_exhausted": remaining <= 0 or questions_remaining <= 0,
+            "is_quota_exhausted": False if is_admin else (remaining <= 0 or questions_remaining <= 0),
             "quota_reset_at": self.quota_reset_at.isoformat() if self.quota_reset_at else None,
             "next_renewal_date": next_renewal.strftime("%b %d, %Y"),
             "days_until_reset": days_until_reset,

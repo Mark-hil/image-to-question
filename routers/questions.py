@@ -5,13 +5,96 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, delete, update
 from sqlalchemy.orm import selectinload
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from database import get_db
 from models import Question
+from models.user import User
+from utils.auth import get_current_user
 from pydantic import BaseModel
 
 router = APIRouter()
+
+
+@router.get("/my-latest")
+async def get_my_latest_generated_questions(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Recover the authenticated user's most recently generated question batch from the database.
+    Allows restoring unsaved draft questions even if browser localStorage/cache was cleared.
+    """
+    latest_row = (
+        await db.execute(
+            select(Question)
+            .where(Question.teacher_id == current_user.id)
+            .order_by(Question.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    if not latest_row:
+        return {"questions": [], "restored": False}
+
+    stmt = select(Question).where(Question.teacher_id == current_user.id)
+    if latest_row.created_at:
+        cutoff = latest_row.created_at - timedelta(seconds=120)
+        stmt = stmt.where(Question.created_at >= cutoff)
+
+    batch_rows = (
+        await db.execute(stmt.order_by(Question.id.asc()).limit(100))
+    ).scalars().all()
+
+    restored_questions = []
+    source_file = ""
+    for q in batch_rows:
+        choices = q.choices
+        if isinstance(choices, str):
+            try:
+                choices = json.loads(choices)
+            except Exception:
+                choices = []
+        meta = q.metadata_
+        if isinstance(meta, str):
+            try:
+                meta = json.loads(meta)
+            except Exception:
+                meta = {}
+        elif not isinstance(meta, dict):
+            meta = {}
+
+        if not source_file and meta.get("source_file"):
+            source_file = str(meta["source_file"])
+
+        restored_questions.append({
+            "id": q.id,
+            "question": q.question_text,
+            "question_text": q.question_text,
+            "answer": q.answer_text,
+            "answer_text": q.answer_text,
+            "choices": choices or [],
+            "rationale": q.rationale or "",
+            "type": q.qtype,
+            "qtype": q.qtype,
+            "difficulty": q.difficulty,
+            "blooms_level": q.blooms_level or "Understand",
+            "class_id": q.class_id,
+            "education_level": q.education_level,
+            "class_label": q.class_label,
+            "subject": q.subject,
+            "source_image": meta.get("source_image", 0),
+            "source_file": meta.get("source_file", ""),
+        })
+
+    return {
+        "questions": restored_questions,
+        "restored": True,
+        "subject": latest_row.subject or "Biology",
+        "education_level": latest_row.education_level or "",
+        "class_label": latest_row.class_label or latest_row.class_id or "",
+        "source_file": source_file,
+    }
 
 # Pydantic models for request/response
 class QuestionUpdate(BaseModel):

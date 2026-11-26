@@ -99,7 +99,7 @@ async def run_async_generation_task(
 
             questions_per_image = max(1, num_questions // total_sources)
             if i == total_sources - 1:
-                questions_per_image = num_questions - (questions_per_image * (total_sources - 1))
+                questions_per_image = max(1, num_questions - len(all_questions))
 
             prog_pct = 45 + int(35 * ((i + 1) / total_sources))
             tasks_store[task_id]["progress"] = min(80, prog_pct)
@@ -142,13 +142,14 @@ async def run_async_generation_task(
         all_questions = all_questions[:num_questions]
 
         # Step 3: Save to Database using fresh session
+        effective_teacher_id = teacher_id or (caller_id.user.id if caller_id and caller_id.user else None)
         response_data = []
         async with async_session_maker() as db:
             db_questions = []
             for q in all_questions:
                 q_level = q.get("education_level") or education_level
                 db_q = Question(
-                    teacher_id=teacher_id,
+                    teacher_id=effective_teacher_id,
                     question_text=q.get("question", "No question text"),
                     answer_text=q.get("answer", ""),
                     choices=json.dumps(q.get("choices", [])),

@@ -369,7 +369,7 @@ async def upload_and_generate(
                 # Calculate questions per image (distribute total questions across images)
                 questions_per_image = max(1, num_questions // len(processed_results))
                 if i == len(processed_results) - 1:  # Last image gets remaining questions
-                    questions_per_image = num_questions - (questions_per_image * (len(processed_results) - 1))
+                    questions_per_image = max(1, num_questions - len(all_questions))
                 
                 logger.info(f"Generating {questions_per_image} questions for image {i+1}")
                 
@@ -462,11 +462,12 @@ async def upload_and_generate(
             
             # Save questions to database
             metrics.start_stage("database_operations")
+            effective_teacher_id = teacher_id or (caller_id.user.id if caller_id and caller_id.user else None)
             db_questions = []
             try:
                 for q in questions:
                     db_question = Question(
-                        teacher_id=teacher_id,
+                        teacher_id=effective_teacher_id,
                         question_text=q["question"],
                         answer_text=q["answer"],
                         choices=json.dumps(q.get("choices", [])),

@@ -14,6 +14,9 @@ interface GeneratorPageProps {
   onNavigateToLibrary: () => void;
   onNavigateToPricing?: () => void;
   onRefreshUser?: () => void;
+  selectedSessionQuiz?: any;
+  newSessionTrigger?: number;
+  onSessionSaved?: (quiz: any) => void;
 }
 
 export const GeneratorPage: React.FC<GeneratorPageProps> = ({
@@ -22,7 +25,10 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({
   onOpenAuth,
   onNavigateToLibrary,
   onNavigateToPricing,
-  onRefreshUser
+  onRefreshUser,
+  selectedSessionQuiz,
+  newSessionTrigger,
+  onSessionSaved,
 }) => {
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -81,14 +87,25 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({
   const qtypeParam = selectedQtypes.join(',');
   const diffParam = selectedDifficulties.join(',');
   const bloomsParam = selectedBlooms.includes('all') ? 'all' : selectedBlooms.join(',');
-  const [mode, setMode] = useState<'exam' | 'practice'>('exam');
-  const [numQuestions, setNumQuestions] = useState<number>(10);
-  const [subject, setSubject] = useState<string>('Biology');
-  const [educationLevel, setEducationLevel] = useState<string>('');
-  const [classLabel, setClassLabel] = useState<string>('');
-  const [classId, setClassId] = useState<string>('');
+
+  // Load persisted draft session from localStorage so generated questions survive browser refreshes
+  const initialDraft = React.useMemo(() => {
+    try {
+      const raw = localStorage.getItem('qgen_draft_session');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const [mode, setMode] = useState<'exam' | 'practice'>(initialDraft?.mode || 'exam');
+  const [numQuestions, setNumQuestions] = useState<number>(initialDraft?.numQuestions || 10);
+  const [subject, setSubject] = useState<string>(initialDraft?.subject || 'Biology');
+  const [educationLevel, setEducationLevel] = useState<string>(initialDraft?.educationLevel || '');
+  const [classLabel, setClassLabel] = useState<string>(initialDraft?.classLabel || '');
+  const [classId, setClassId] = useState<string>(initialDraft?.classId || '');
   const [levelError, setLevelError] = useState<boolean>(false);
-  const [quizTitle, setQuizTitle] = useState<string>('My Quiz Bank');
+  const [quizTitle, setQuizTitle] = useState<string>(initialDraft?.quizTitle || 'My Quiz Bank');
   const [pageRange, setPageRange] = useState<string>('');
   const [detectedChapters, setDetectedChapters] = useState<Array<{ title: string; range: string; start_page: number; end_page: number }>>([]);
   const [pdfTotalPages, setPdfTotalPages] = useState<number>(0);
@@ -162,7 +179,9 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [questions, setQuestions] = useState<QuestionData[]>([]);
+  const [questions, setQuestions] = useState<QuestionData[]>(() =>
+    Array.isArray(initialDraft?.questions) ? initialDraft.questions : []
+  );
 
   // Generation Progress Bar State
   const [progressModalOpen, setProgressModalOpen] = useState<boolean>(false);
@@ -170,9 +189,118 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({
   const [progressStage, setProgressStage] = useState<string>('Initializing pipeline...');
   const [progressStatus, setProgressStatus] = useState<string>('processing');
 
-  const [savedQuizId, setSavedQuizId] = useState<string | undefined>(undefined);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [savedQuizId, setSavedQuizId] = useState<string | undefined>(initialDraft?.savedQuizId || undefined);
+  const [saveSuccess, setSaveSuccess] = useState<boolean>(Boolean(initialDraft?.saveSuccess));
   const [isExportOpen, setIsExportOpen] = useState(false);
+
+  // Persist generated questions and draft form fields to localStorage automatically
+  React.useEffect(() => {
+    try {
+      localStorage.setItem(
+        'qgen_draft_session',
+        JSON.stringify({
+          questions,
+          quizTitle,
+          subject,
+          educationLevel,
+          classLabel,
+          classId,
+          mode,
+          numQuestions,
+          savedQuizId,
+          saveSuccess,
+        })
+      );
+    } catch (e) {
+      console.warn('Could not persist draft session:', e);
+    }
+  }, [questions, quizTitle, subject, educationLevel, classLabel, classId, mode, numQuestions, savedQuizId, saveSuccess]);
+
+  // Recover latest generated question batch from backend database if browser data/localStorage was cleared
+  React.useEffect(() => {
+    if (!token || questions.length > 0) return;
+    let active = true;
+    api
+      .getMyLatestQuestions(token)
+      .then((data) => {
+        if (!active || !data?.restored || !Array.isArray(data.questions) || data.questions.length === 0) {
+          return;
+        }
+        setQuestions(data.questions);
+        if (data.subject) setSubject(data.subject);
+        if (data.education_level) setEducationLevel(data.education_level);
+        if (data.class_label) {
+          setClassLabel(data.class_label);
+          setClassId(data.class_label);
+        }
+        if (data.source_file) {
+          const baseName = String(data.source_file).split('/').pop()?.replace(/\.[^/.]+$/, '');
+          if (baseName) setQuizTitle(`${baseName} Quiz`);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  // Load a past session when clicked in the ChatGPT/Gemini-style Sidebar
+  React.useEffect(() => {
+    if (!selectedSessionQuiz) return;
+    if (Array.isArray(selectedSessionQuiz.questions)) {
+      setQuestions(selectedSessionQuiz.questions);
+    }
+    if (selectedSessionQuiz.title) setQuizTitle(selectedSessionQuiz.title);
+    if (selectedSessionQuiz.subject) setSubject(selectedSessionQuiz.subject);
+    if (selectedSessionQuiz.education_level) setEducationLevel(selectedSessionQuiz.education_level);
+    if (selectedSessionQuiz.class_label || selectedSessionQuiz.class_id) {
+      const lbl = selectedSessionQuiz.class_label || selectedSessionQuiz.class_id;
+      setClassLabel(lbl);
+      setClassId(lbl);
+    }
+    setSavedQuizId(selectedSessionQuiz.id);
+    setSaveSuccess(true);
+    setTimeout(() => {
+      const el = document.getElementById('generated-questions-section');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 80);
+  }, [selectedSessionQuiz]);
+
+  // Reset workspace when "+ New Question Studio" is clicked in the Sidebar
+  React.useEffect(() => {
+    if (!newSessionTrigger) return;
+    setQuestions([]);
+    setSelectedFiles([]);
+    setSavedQuizId(undefined);
+    setSaveSuccess(false);
+    setError(null);
+    localStorage.removeItem('qgen_draft_session');
+  }, [newSessionTrigger]);
+
+  // Helper to auto-save generated session into the Sidebar history like ChatGPT/Gemini
+  const autoSaveSession = async (generatedList: QuestionData[], defaultTitle: string) => {
+    if (!token || !user || generatedList.length === 0) return;
+    try {
+      const sourceName = selectedFiles.map((f) => f.name).join(', ');
+      const saved = await api.saveQuiz(
+        token,
+        defaultTitle,
+        subject,
+        sourceName,
+        generatedList,
+        classLabel || classId,
+        educationLevel,
+        classLabel
+      );
+      setSavedQuizId(saved.id);
+      setSaveSuccess(true);
+      onSessionSaved?.(saved);
+    } catch (e) {
+      console.warn('Auto-save session note:', e);
+    }
+  };
 
   const pollTaskStatus = async (taskId: string) => {
     let completed = false;
@@ -194,9 +322,12 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({
               class_label: q.class_label || classLabel,
             }));
             setQuestions(formatted);
+            let nextTitle = quizTitle;
             if (selectedFiles.length > 0) {
-              setQuizTitle(selectedFiles[0].name.replace(/\.[^/.]+$/, "") + " Quiz");
+              nextTitle = selectedFiles[0].name.replace(/\.[^/.]+$/, "") + " Quiz";
+              setQuizTitle(nextTitle);
             }
+            autoSaveSession(formatted, nextTitle);
           }
           if (res.limit_hit_warning) {
             setLimitHitNotice(res.limit_hit_warning);
@@ -321,9 +452,12 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({
           class_label: q.class_label || classLabel,
         }));
         setQuestions(formatted);
+        let nextTitle = quizTitle;
         if (selectedFiles.length > 0) {
-          setQuizTitle(selectedFiles[0].name.replace(/\.[^/.]+$/, "") + " Quiz");
+          nextTitle = selectedFiles[0].name.replace(/\.[^/.]+$/, "") + " Quiz";
+          setQuizTitle(nextTitle);
         }
+        autoSaveSession(formatted, nextTitle);
         if ((generated as any).limit_hit_warning) {
           setLimitHitNotice((generated as any).limit_hit_warning);
         }
@@ -363,6 +497,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({
       const saved = await api.saveQuiz(token, quizTitle, subject, sourceName, questions, classLabel || classId, educationLevel, classLabel);
       setSavedQuizId(saved.id);
       setSaveSuccess(true);
+      onSessionSaved?.(saved);
     } catch (err: any) {
       setError(err.message || 'Failed to save quiz bank.');
     }
@@ -1245,7 +1380,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({
 
       {/* Generated Questions Section */}
       {questions.length > 0 && (
-        <div>
+        <div id="generated-questions-section">
           {/* Header Action Bar */}
           <div className="glass-panel" style={{
             padding: '20px 28px',

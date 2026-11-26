@@ -1,8 +1,12 @@
+import React, { useState } from 'react';
 import { 
   Sparkles, 
   Library, 
   CreditCard, 
   Code,
+  Shield,
+  MessageSquare,
+  Trash2,
   User as UserIcon, 
   LogOut, 
   Plus, 
@@ -13,13 +17,18 @@ import {
 
 
 interface SidebarProps {
-  activeTab: 'generator' | 'library' | 'pricing' | 'developer';
-  setActiveTab: (tab: 'generator' | 'library' | 'pricing' | 'developer') => void;
+  activeTab: 'generator' | 'library' | 'pricing' | 'developer' | 'admin';
+  setActiveTab: (tab: 'generator' | 'library' | 'pricing' | 'developer' | 'admin') => void;
   user: any;
   onOpenAuth: () => void;
   onLogout: () => void;
   isCollapsed: boolean;
   setIsCollapsed: (collapsed: boolean) => void;
+  recentSessions?: any[];
+  activeSessionId?: string;
+  onSelectSession?: (quiz: any) => void;
+  onDeleteSession?: (quizId: string) => void;
+  onNewSession?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -30,7 +39,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLogout,
   isCollapsed,
   setIsCollapsed,
+  recentSessions = [],
+  activeSessionId,
+  onSelectSession,
+  onDeleteSession,
+  onNewSession,
 }) => {
+  const [hoveredSessionId, setHoveredSessionId] = useState<string | null>(null);
+
   return (
     <aside
       style={{
@@ -45,16 +61,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
-        padding: isCollapsed ? '16px 10px' : '20px 16px',
+        padding: isCollapsed ? '16px 10px' : '20px 14px',
         transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         zIndex: 1000,
         boxShadow: '4px 0 24px rgba(0, 0, 0, 0.3)',
-        overflowY: 'auto',
-        overflowX: 'hidden'
+        overflow: 'hidden'
       }}
     >
-      {/* Top Header & Brand */}
-      <div>
+      {/* Top & Scrollable Middle Container */}
+      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
         <div
           style={{
             display: 'flex',
@@ -129,7 +144,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* ChatGPT Style "New Generation" Action Button */}
         <button
-          onClick={() => setActiveTab('generator')}
+          onClick={() => {
+            onNewSession?.();
+            setActiveTab('generator');
+          }}
           style={{
             width: '100%',
             padding: isCollapsed ? '12px 0' : '11px 14px',
@@ -148,7 +166,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             boxShadow: '0 4px 16px rgba(99, 102, 241, 0.15)',
             transition: 'all 0.25s ease'
           }}
-          title="New Question Bank Generation"
+          title="Start a New Question Bank Session"
         >
           <Plus size={18} color="#818CF8" />
           {!isCollapsed && <span>New Question Studio</span>}
@@ -174,6 +192,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             { id: 'library', label: 'My Quiz Library', icon: Library },
             { id: 'pricing', label: 'Pricing & Plans', icon: CreditCard, badge: 'PRO' },
             { id: 'developer', label: 'Developer API', icon: Code, badge: 'API' },
+            ...(user?.is_admin || user?.tier === 'admin'
+              ? [{ id: 'admin', label: 'Admin Console', icon: Shield, badge: 'ADMIN' }]
+              : []),
           ].map((item) => {
             const IconComponent = item.icon;
             const isActive = activeTab === item.id;
@@ -209,9 +230,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     fontWeight: 800,
                     padding: '2px 7px',
                     borderRadius: '8px',
-                    background: item.badge === 'PRO' ? 'rgba(16, 185, 129, 0.18)' : item.badge === 'API' ? 'rgba(56, 189, 248, 0.18)' : 'rgba(99, 102, 241, 0.18)',
-                    color: item.badge === 'PRO' ? '#34D399' : item.badge === 'API' ? '#38BDF8' : '#818CF8',
-                    border: `1px solid ${item.badge === 'PRO' ? 'rgba(16, 185, 129, 0.3)' : item.badge === 'API' ? 'rgba(56, 189, 248, 0.3)' : 'rgba(99, 102, 241, 0.3)'}`
+                    background:
+                      item.badge === 'ADMIN'
+                        ? 'rgba(245, 158, 11, 0.2)'
+                        : item.badge === 'PRO'
+                        ? 'rgba(16, 185, 129, 0.18)'
+                        : item.badge === 'API'
+                        ? 'rgba(56, 189, 248, 0.18)'
+                        : 'rgba(99, 102, 241, 0.18)',
+                    color:
+                      item.badge === 'ADMIN'
+                        ? '#FBBF24'
+                        : item.badge === 'PRO'
+                        ? '#34D399'
+                        : item.badge === 'API'
+                        ? '#38BDF8'
+                        : '#818CF8',
+                    border: `1px solid ${
+                      item.badge === 'ADMIN'
+                        ? 'rgba(245, 158, 11, 0.35)'
+                        : item.badge === 'PRO'
+                        ? 'rgba(16, 185, 129, 0.3)'
+                        : item.badge === 'API'
+                        ? 'rgba(56, 189, 248, 0.3)'
+                        : 'rgba(99, 102, 241, 0.3)'
+                    }`
                   }}>
                     {item.badge}
                   </span>
@@ -220,6 +263,163 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
         </div>
+
+        {/* Gemini / ChatGPT-Style Recent Saved Sessions History */}
+        {!isCollapsed && user && (
+          <div
+            style={{
+              marginTop: '20px',
+              paddingTop: '16px',
+              borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+              display: 'flex',
+              flexDirection: 'column',
+              flex: 1,
+              minHeight: 0,
+            }}
+          >
+            <div
+              style={{
+                fontSize: '0.68rem',
+                fontWeight: 700,
+                color: '#64748B',
+                textTransform: 'uppercase',
+                letterSpacing: '0.08em',
+                padding: '0 10px 8px 10px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexShrink: 0,
+              }}
+            >
+              <span>Recent Chats</span>
+              {recentSessions.length > 0 && (
+                <span
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.06)',
+                    color: '#94A3B8',
+                    padding: '1px 7px',
+                    borderRadius: '999px',
+                    fontSize: '0.65rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {recentSessions.length}
+                </span>
+              )}
+            </div>
+
+            <div
+              className="sidebar-history-scroll"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px',
+                flex: 1,
+                overflowY: 'auto',
+                padding: '4px 4px 8px 4px',
+              }}
+            >
+              {recentSessions.length === 0 ? (
+                <div style={{ fontSize: '0.76rem', color: '#475569', padding: '10px', lineHeight: 1.4 }}>
+                  Your generated question banks will appear here automatically.
+                </div>
+              ) : (
+                recentSessions.map((sess) => {
+                  const isSelected = activeTab === 'generator' && activeSessionId === sess.id;
+                  const isHovered = hoveredSessionId === sess.id;
+                  const qCount = sess.question_count ?? sess.questions?.length ?? 0;
+                  const cleanTitle = (sess.title || 'Untitled Quiz').replace(/\s+Quiz$/i, '');
+
+                  return (
+                    <div
+                      key={sess.id}
+                      onClick={() => {
+                        onSelectSession?.(sess);
+                        setActiveTab('generator');
+                      }}
+                      onMouseEnter={() => setHoveredSessionId(sess.id)}
+                      onMouseLeave={() => setHoveredSessionId(null)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '9px 10px',
+                        borderRadius: '10px',
+                        cursor: 'pointer',
+                        background: isSelected
+                          ? 'rgba(99, 102, 241, 0.18)'
+                          : isHovered
+                          ? 'rgba(255, 255, 255, 0.06)'
+                          : 'transparent',
+                        color: isSelected ? '#FFFFFF' : isHovered ? '#F1F5F9' : '#CBD5E1',
+                        transition: 'background 0.15s ease, color 0.15s ease',
+                        position: 'relative',
+                      }}
+                      title={`${sess.title} • ${sess.subject || 'General'} (${qCount} questions)`}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0, flex: 1 }}>
+                        <MessageSquare
+                          size={14}
+                          color={isSelected ? '#818CF8' : isHovered ? '#94A3B8' : '#64748B'}
+                          style={{ flexShrink: 0 }}
+                        />
+                        <span
+                          style={{
+                            fontSize: '0.83rem',
+                            fontWeight: isSelected ? 600 : 500,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            flex: 1,
+                          }}
+                        >
+                          {cleanTitle}
+                        </span>
+                      </div>
+
+                      {isHovered && onDeleteSession ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteSession(sess.id);
+                          }}
+                          title="Delete session"
+                          style={{
+                            background: 'rgba(244, 63, 94, 0.15)',
+                            border: 'none',
+                            color: '#FB7185',
+                            cursor: 'pointer',
+                            padding: '4px',
+                            borderRadius: '6px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            color: isSelected ? '#A5B4FC' : '#64748B',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {qCount}Q
+                        </span>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
 
@@ -263,16 +463,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         fontWeight: 800,
                         padding: '1px 6px',
                         borderRadius: '6px',
-                        background: user.tier === 'pro' ? 'rgba(16, 185, 129, 0.2)' : user.tier === 'team' ? 'rgba(99, 102, 241, 0.2)' : 'rgba(148, 163, 184, 0.15)',
-                        color: user.tier === 'pro' ? '#34D399' : user.tier === 'team' ? '#818CF8' : '#94A3B8',
-                        border: `1px solid ${user.tier === 'pro' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`
+                        background:
+                          user.is_admin || user.tier === 'admin'
+                            ? 'rgba(245, 158, 11, 0.2)'
+                            : user.tier === 'pro'
+                            ? 'rgba(16, 185, 129, 0.2)'
+                            : user.tier === 'team'
+                            ? 'rgba(99, 102, 241, 0.2)'
+                            : 'rgba(148, 163, 184, 0.15)',
+                        color:
+                          user.is_admin || user.tier === 'admin'
+                            ? '#FBBF24'
+                            : user.tier === 'pro'
+                            ? '#34D399'
+                            : user.tier === 'team'
+                            ? '#818CF8'
+                            : '#94A3B8',
+                        border: `1px solid ${
+                          user.is_admin || user.tier === 'admin'
+                            ? 'rgba(245, 158, 11, 0.35)'
+                            : user.tier === 'pro'
+                            ? 'rgba(16, 185, 129, 0.3)'
+                            : 'rgba(255, 255, 255, 0.1)'
+                        }`
                       }}>
-                        {(user.tier || 'free').toUpperCase()}
+                        {user.is_admin || user.tier === 'admin' ? 'ADMIN' : (user.tier || 'free').toUpperCase()}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.7rem', color: '#94A3B8', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }} title={user.next_renewal_date ? `Quota renews on ${user.next_renewal_date}` : undefined}>
-                      <Zap size={10} color={user.is_quota_exhausted || user.generations_remaining === 0 ? '#FB7185' : '#10B981'} />
-                      <span>{user.monthly_generations_used ?? 0}/{user.monthly_limit ?? 6} used{user.days_until_reset !== undefined ? ` • ${user.days_until_reset}d` : ''}</span>
+                      <Zap size={10} color={user.is_admin || user.tier === 'admin' ? '#FBBF24' : user.is_quota_exhausted || user.generations_remaining === 0 ? '#FB7185' : '#10B981'} />
+                      <span>
+                        {user.is_admin || user.tier === 'admin'
+                          ? 'Unlimited • 100 Qs/quiz'
+                          : `${user.monthly_generations_used ?? 0}/${user.monthly_limit ?? 6} used${user.days_until_reset !== undefined ? ` • ${user.days_until_reset}d` : ''}`}
+                      </span>
                     </div>
                   </div>
                 )}

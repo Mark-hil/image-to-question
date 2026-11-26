@@ -20,9 +20,10 @@ from utils.rate_limit import check_rate_limit
 # Monthly generation limits by User Tier (B2C Educators) - Industry Standard
 USER_TIER_LIMITS: Dict[str, int] = {
     "free": 6,           # 6 quiz generations / uploads per month (approx 1-2 per week)
-    "pro": 50,          # 50 document uploads / month (approx 10-12 per week)
-    "team": 250,        # 250 document uploads / month (shared across 5 seats)
-    "institution": 750  # 750 document uploads / month (campus/department-wide)
+    "pro": 50,           # 50 document uploads / month (approx 10-12 per week)
+    "team": 250,         # 250 document uploads / month (shared across 5 seats)
+    "institution": 750,  # 750 document uploads / month (campus/department-wide)
+    "admin": 999999      # Unlimited uploads for system administrators
 }
 
 # Maximum questions allowed per single generation / upload by Tier
@@ -31,7 +32,8 @@ USER_TIER_MAX_QUESTIONS: Dict[str, int] = {
     "free": 20,          # 20 questions per quiz
     "pro": 35,           # 35 questions per quiz (typical classroom exam size)
     "team": 50,          # 50 questions per quiz
-    "institution": 100   # 100 questions per quiz
+    "institution": 100,  # 100 questions per quiz
+    "admin": 100         # 100 questions per quiz for administrators
 }
 
 # Total maximum questions allowed across all uploads per month
@@ -39,7 +41,8 @@ USER_TIER_MAX_MONTHLY_QUESTIONS: Dict[str, int] = {
     "free": 120,          # 120 total questions / month (6 uploads * 20 Qs)
     "pro": 1000,          # 1,000 total questions / month (50 uploads * 20-35 Qs)
     "team": 5000,         # 5,000 total questions / month (250 uploads across 5 seats)
-    "institution": 15000  # 15,000 total questions / month (campus-wide)
+    "institution": 15000, # 15,000 total questions / month (campus-wide)
+    "admin": 999999       # Unlimited total questions / month for administrators
 }
 
 # Default initial quota credits for B2B Tenants upon registration
@@ -92,7 +95,8 @@ def refresh_user_quota_if_due(user: User) -> bool:
 def get_user_quota_info(user: User) -> Dict[str, Any]:
     """Calculate and return tier limit, used count, and remaining generations & questions for a user."""
     refresh_user_quota_if_due(user)
-    tier = (user.tier or "free").lower()
+    is_admin = bool(getattr(user, "is_admin", False) or (user.tier or "").lower() == "admin")
+    tier = "admin" if is_admin else (user.tier or "free").lower()
     limit = USER_TIER_LIMITS.get(tier, USER_TIER_LIMITS["free"])
     used = user.monthly_generations_used or 0
     remaining = max(0, limit - used)
@@ -109,7 +113,7 @@ def get_user_quota_info(user: User) -> Dict[str, Any]:
     next_renewal = base_date + timedelta(days=30)
     days_until_reset = max(0, (next_renewal - now).days)
 
-    is_exhausted = (remaining <= 0) or (questions_remaining <= 0)
+    is_exhausted = False if is_admin else ((remaining <= 0) or (questions_remaining <= 0))
 
     return {
         "tier": tier,
@@ -326,7 +330,8 @@ async def resolve_and_enforce_identity(
                 message=err_msg
             )
 
-        user_tier = (user.tier or "free").lower()
+        is_admin = bool(getattr(user, "is_admin", False) or (user.tier or "").lower() == "admin")
+        user_tier = "admin" if is_admin else (user.tier or "free").lower()
         max_questions = USER_TIER_MAX_QUESTIONS.get(user_tier, USER_TIER_MAX_QUESTIONS["free"])
 
         return CallerIdentity(
@@ -349,7 +354,8 @@ async def resolve_and_enforce_identity(
                     error_code="PLAN_LIMIT_REACHED",
                     message=err_msg
                 )
-            user_tier = (user.tier or "free").lower()
+            is_admin = bool(getattr(user, "is_admin", False) or (user.tier or "").lower() == "admin")
+            user_tier = "admin" if is_admin else (user.tier or "free").lower()
             return CallerIdentity(
                 kind="user",
                 user=user,
