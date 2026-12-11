@@ -100,7 +100,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   QGen <span className="text-gradient-indigo">AI</span>
                 </h1>
                 <span style={{ fontSize: '0.68rem', color: '#94A3B8', fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                  <Zap size={9} color="#10B981" /> Vision Platform
+                  {/* <Zap size={9} color="#10B981" /> Vision Platform */}
                 </span>
               </div>
             </div>

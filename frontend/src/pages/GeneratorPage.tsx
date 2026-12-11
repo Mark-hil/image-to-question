@@ -526,7 +526,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({
         border: '1px solid rgba(99, 102, 241, 0.25)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#818CF8', fontWeight: 700, fontSize: '0.85rem', textTransform: 'uppercase', marginBottom: '10px', flexWrap: 'wrap' }}>
-          <span className="badge badge-indigo"><Sparkles size={12} /> Groq Vision Qwen3.6 VLM</span>
+          {/* <span className="badge badge-indigo"><Sparkles size={12} /> Groq Vision Qwen3.6 VLM</span> */}
           <span className="badge badge-purple"><Layers size={12} /> Multi-Document Batch Processing</span>
           <span className="badge badge-emerald"><Target size={12} /> Granular Bloom's Taxonomy</span>
           {!user ? (
