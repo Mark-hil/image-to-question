@@ -29,6 +29,25 @@ FOCUS_ANGLES: List[str] = [
 ]
 
 
+def _is_math_or_stem_context(subject: Optional[str], text: str, description: str = "") -> bool:
+    """Detect whether the subject or extracted source content involves mathematics or quantitative STEM formulas."""
+    import re
+    subj = (subject or "").lower()
+    math_keywords = (
+        "math", "algebra", "geometry", "calculus", "trigonometry", "arithmetic",
+        "statistics", "probability", "physics", "chemistry", "engineering",
+        "economics", "accounting", "finance", "quantitative", "numeracy",
+    )
+    if any(k in subj for k in math_keywords):
+        return True
+    combined = f"{text[:3000]} {description[:1000]}"
+    math_signals = re.findall(
+        r'\\frac|\\sqrt|\$[^$\n]+\$|[=±×÷≤≥≠≈√∫∑πθ]|(?:\b\d+\s*[+\-*/^=]\s*\d+)|(?:\b[a-z]\s*\^\s*\d)',
+        combined,
+    )
+    return len(math_signals) >= 2
+
+
 def sample_document_context(
     content: str,
     max_chars: int = 3500,
@@ -259,6 +278,24 @@ MANDATORY BLOOM'S TAXONOMY SPECIFICATION:
     sampled_text = sample_document_context(text, max_chars=3500, chunk_index=chunk_index, total_chunks=total_chunks)
     sampled_refined = sample_document_context(refined_text, max_chars=3500, chunk_index=chunk_index, total_chunks=total_chunks) if refined_text else ""
 
+    is_math = _is_math_or_stem_context(subject, sampled_text, description)
+    math_instruction = ""
+    if is_math:
+        math_instruction = """
+MATHEMATICS & SCIENTIFIC NOTATION RULES (STRICT):
+- Format ALL mathematical expressions, equations, fractions, exponents, square roots, integrals, matrices, and Greek symbols using standard LaTeX wrapped in `$...$` (inline) or `$$...$$` (display). Example: `Solve $2x^2 - 5x + 2 = 0$`, `Find $\\frac{dy}{dx}$ for $y = \\sqrt{3x + 1}$`.
+- Escape backslashes properly inside JSON strings (e.g., `\\\\frac{1}{2}`, `\\\\sqrt{x}`, `\\\\pi`, `\\\\theta`, `\\\\times`, `\\\\le`).
+- Verify EVERY calculation step-by-step before writing `"answer"` and `"choices"`.
+- Ensure `"answer"` matches one of the `"choices"` EXACTLY (character-for-character, including LaTeX delimiters).
+- Make MCQ distractors mathematically distinct and based on common student mistakes (sign errors, order-of-operations mistakes, forgetting to simplify or take a square root). Never include two equivalent correct answers.
+- In `"rationale"`, show a clear step-by-step worked solution leading to the final answer.
+"""
+    else:
+        math_instruction = """
+FORMULA NOTATION RULE:
+- If any question, choice, or rationale contains a mathematical formula, fraction, exponent, or scientific symbol, format it using inline LaTeX `$...$` (with JSON-escaped backslashes like `\\\\frac{a}{b}`).
+"""
+
     return f"""{context}You are an expert pedagogical exam architect and assessment designer.
 OPERATIONAL DIRECTIVE: {mode_header}
 {mode_instruction}
@@ -267,6 +304,7 @@ COGNITIVE DIVERSITY ANGLE:
 {focus_angle}
 
 {pedagogy_block}
+{math_instruction}
 
 Generate EXACTLY {num_questions} high-quality questions at [{', '.join(selected_diffs).upper()}] difficulty for {target_level.label} (Stage: {target_level.stage.value}) in {subject or 'General Studies'}.
 

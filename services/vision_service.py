@@ -51,8 +51,8 @@ async def extract_text_and_description_with_vision(image_path: str) -> Dict[str,
             "Analyze this image thoroughly for educational quiz and test generation.\n"
             "Return ONLY valid JSON (no code blocks or markdown wrappers) with exactly two keys:\n"
             "{\n"
-            '  "text": "Complete, accurate text transcription preserving headings, tables, and sentence structure.",\n'
-            '  "description": "Detailed description of any visual figures, charts, diagrams, or math formulas."\n'
+            '  "text": "Complete, accurate text transcription preserving headings, tables, numbers, and sentence structure. Transcribe ALL mathematical formulas, fractions, exponents, roots, integrals, matrices, and scientific symbols using standard LaTeX delimiters: $...$ for inline math and $$...$$ for display equations (escape backslashes for valid JSON, e.g. \\\\frac{a}{b}, \\\\sqrt{x}, x^2).",\n'
+            '  "description": "Detailed description of any visual figures, graphs, coordinate axes, geometric shapes with labeled angles/lengths, charts, diagrams, or math formulas."\n'
             "}"
         )
 

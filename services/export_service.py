@@ -1,4 +1,5 @@
 import io
+import re
 import zipfile
 import xml.etree.ElementTree as ET
 from typing import List, Dict, Any
@@ -6,6 +7,118 @@ from typing import List, Dict, Any
 from docx import Document
 from docx.shared import Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+
+_SUPERSCRIPT_MAP = str.maketrans("0123456789+-=()", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾")
+_SUBSCRIPT_MAP = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
+
+_LATEX_SYMBOL_REPLACEMENTS = [
+    (r"\\times\b", "×"),
+    (r"\\cdot\b", "·"),
+    (r"\\div\b", "÷"),
+    (r"\\pm\b", "±"),
+    (r"\\mp\b", "∓"),
+    (r"\\leq?\b", "≤"),
+    (r"\\geq?\b", "≥"),
+    (r"\\neq?\b", "≠"),
+    (r"\\approx\b", "≈"),
+    (r"\\equiv\b", "≡"),
+    (r"\\infty\b", "∞"),
+    (r"\\pi\b", "π"),
+    (r"\\theta\b", "θ"),
+    (r"\\alpha\b", "α"),
+    (r"\\beta\b", "β"),
+    (r"\\gamma\b", "γ"),
+    (r"\\delta\b", "δ"),
+    (r"\\Delta\b", "Δ"),
+    (r"\\lambda\b", "λ"),
+    (r"\\mu\b", "μ"),
+    (r"\\sigma\b", "σ"),
+    (r"\\Sigma\b", "Σ"),
+    (r"\\omega\b", "ω"),
+    (r"\\Omega\b", "Ω"),
+    (r"\\rightarrow\b|\\to\b", "→"),
+    (r"\\leftarrow\b", "←"),
+    (r"\\Rightarrow\b", "⇒"),
+    (r"\\int\b", "∫"),
+    (r"\\sum\b", "∑"),
+    (r"\\degree\b|\^\\circ\b|\\circ\b", "°"),
+    (r"\\left|\\right", ""),
+]
+
+
+def _latex_expr_to_unicode(expr: str) -> str:
+    """Convert common LaTeX math expressions into clean readable Unicode for Word/Text/CSV exports."""
+    s = expr.strip()
+
+    # \frac{a}{b} -> (a)/(b) or a/b for simple tokens
+    def _replace_frac(m: re.Match) -> str:
+        num, den = m.group(1).strip(), m.group(2).strip()
+        num_str = num if re.fullmatch(r"[A-Za-z0-9]+", num) else f"({num})"
+        den_str = den if re.fullmatch(r"[A-Za-z0-9]+", den) else f"({den})"
+        return f"{num_str}/{den_str}"
+
+    for _ in range(3):
+        next_s = re.sub(r"\\(?:d|t)?frac\{([^{}]+)\}\{([^{}]+)\}", _replace_frac, s)
+        if next_s == s:
+            break
+        s = next_s
+
+    # \sqrt[n]{x} and \sqrt{x}
+    s = re.sub(r"\\sqrt\[([^\]]+)\]\{([^{}]+)\}", r"\1√(\2)", s)
+    s = re.sub(r"\\sqrt\{([^{}]+)\}", r"√(\1)", s)
+
+    # \text{...}, \mathrm{...}, \mathbf{...}
+    s = re.sub(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]+)\}", r"\1", s)
+
+    # Common LaTeX symbols
+    for pattern, repl in _LATEX_SYMBOL_REPLACEMENTS:
+        s = re.sub(pattern, repl, s)
+
+    # Superscripts: ^{2} or ^2
+    def _sup_repl(m: re.Match) -> str:
+        val = m.group(1) or m.group(2)
+        if re.fullmatch(r"[0-9+\-=()]+", val):
+            return val.translate(_SUPERSCRIPT_MAP)
+        return f"^({val})" if len(val) > 1 else f"^{val}"
+
+    s = re.sub(r"\^\{([^{}]+)\}|\^([0-9])", _sup_repl, s)
+
+    # Subscripts: _{2} or _2
+    def _sub_repl(m: re.Match) -> str:
+        val = m.group(1) or m.group(2)
+        if re.fullmatch(r"[0-9+\-=()]+", val):
+            return val.translate(_SUBSCRIPT_MAP)
+        return f"_{val}"
+
+    s = re.sub(r"_\{([^{}]+)\}|_([0-9])", _sub_repl, s)
+
+    # Clean leftover braces and spacing commands
+    s = re.sub(r"\\[,;:! ]", " ", s)
+    s = s.replace("{", "").replace("}", "")
+    return re.sub(r"\s{2,}", " ", s).strip()
+
+
+def format_math_for_document(text: Any) -> str:
+    """Convert inline/display LaTeX ($...$, $$...$$, \\(...\\), \\[...\\]) into clean Unicode math for DOCX/TXT/CSV."""
+    if text is None:
+        return ""
+    s = str(text)
+    if "$" not in s and "\\" not in s:
+        return s
+
+    pattern = re.compile(
+        r"\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<!\\)\$(?!\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$"
+    )
+
+    def _repl(m: re.Match) -> str:
+        expr = m.group(1) or m.group(2) or m.group(3) or m.group(4) or ""
+        if m.group(4) and re.match(r"^\d[\d,.]*\s+[a-zA-Z]{2,}", expr):
+            return m.group(0)
+        return _latex_expr_to_unicode(expr)
+
+    return pattern.sub(_repl, s)
+
 
 class ExportService:
     """Service to export Question Banks into Canvas QTI 2.1 XML packages, MS Word .docx, and printable formats."""
@@ -100,7 +213,7 @@ class ExportService:
         output.append(f"==========================================\n")
 
         for idx, q in enumerate(questions, 1):
-            q_text = q.get("question_text") or q.get("question") or f"Question {idx}"
+            q_text = format_math_for_document(q.get("question_text") or q.get("question") or f"Question {idx}")
             output.append(f"{idx}. {q_text}")
             choices = q.get("choices")
             q_type = q.get("qtype") or q.get("type") or "mcq"
@@ -111,15 +224,15 @@ class ExportService:
                 letters = ["A", "B", "C", "D", "E"]
                 for c_idx, c in enumerate(choices):
                     label = letters[c_idx] if c_idx < len(letters) else f"({c_idx+1})"
-                    output.append(f"   [{label}] {c}")
+                    output.append(f"   [{label}] {format_math_for_document(c)}")
             output.append("")
 
         output.append("\n------------------------------------------")
         output.append("             ANSWER KEY                   ")
         output.append("------------------------------------------\n")
         for idx, q in enumerate(questions, 1):
-            a_text = q.get("answer_text") or q.get("answer") or ""
-            rationale = q.get("rationale") or ""
+            a_text = format_math_for_document(q.get("answer_text") or q.get("answer") or "")
+            rationale = format_math_for_document(q.get("rationale") or "")
             output.append(f"{idx}. Answer: {a_text}")
             if rationale:
                 output.append(f"   Explanation: {rationale}")
@@ -144,7 +257,7 @@ class ExportService:
 
         # Questions Section
         for idx, q in enumerate(questions, 1):
-            q_text = q.get("question_text") or q.get("question") or f"Question {idx}"
+            q_text = format_math_for_document(q.get("question_text") or q.get("question") or f"Question {idx}")
             p = doc.add_paragraph()
             q_run = p.add_run(f"{idx}. {q_text}")
             q_run.bold = True
@@ -161,7 +274,7 @@ class ExportService:
                     label = letters[c_idx] if c_idx < len(letters) else f"({c_idx+1})"
                     cp = doc.add_paragraph()
                     cp.paragraph_format.left_indent = Pt(18)
-                    c_run = cp.add_run(f"[{label}] {c}")
+                    c_run = cp.add_run(f"[{label}] {format_math_for_document(c)}")
                     c_run.font.size = Pt(11)
 
             doc.add_paragraph()  # Spacing
@@ -178,8 +291,8 @@ class ExportService:
         doc.add_paragraph()
 
         for idx, q in enumerate(questions, 1):
-            a_text = q.get("answer_text") or q.get("answer") or ""
-            rationale = q.get("rationale") or ""
+            a_text = format_math_for_document(q.get("answer_text") or q.get("answer") or "")
+            rationale = format_math_for_document(q.get("rationale") or "")
 
             ap = doc.add_paragraph()
             arun = ap.add_run(f"{idx}. Correct Answer: {a_text}")
@@ -245,15 +358,15 @@ class ExportService:
                 q.get("class_label") or q.get("class_id") or "Unassigned",
                 q.get("subject") or "General",
                 q_type.upper(),
-                q_text,
-                opt_a,
-                opt_b,
-                opt_c,
-                opt_d,
-                a_text,
+                format_math_for_document(q_text),
+                format_math_for_document(opt_a),
+                format_math_for_document(opt_b),
+                format_math_for_document(opt_c),
+                format_math_for_document(opt_d),
+                format_math_for_document(a_text),
                 q.get("difficulty") or "medium",
                 q.get("blooms_level") or "Understand",
-                q.get("rationale") or ""
+                format_math_for_document(q.get("rationale") or "")
             ])
 
         return output.getvalue()

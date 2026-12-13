@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { QuestionData } from '../services/api';
+import { MathText } from './MathText';
 import { Edit3, Check, Trash2, HelpCircle, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
 
 interface QuestionCardProps {
@@ -253,8 +254,8 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         </div>
       ) : (
         <div>
-          <h4 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '16px', lineHeight: 1.45, color: '#F8FAFC' }}>
-            {currentQText}
+          <h4 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '16px', lineHeight: 1.5, color: '#F8FAFC' }}>
+            <MathText text={currentQText} />
           </h4>
 
           {/* Choices list */}
@@ -288,7 +289,9 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                     }}>
                       {String.fromCharCode(65 + cIdx)}
                     </span>
-                    <span style={{ color: showAnswer && isCorrect ? '#FFF' : '#CBD5E1', flex: 1 }}>{choice}</span>
+                    <span style={{ color: showAnswer && isCorrect ? '#FFF' : '#CBD5E1', flex: 1 }}>
+                      <MathText text={choice} />
+                    </span>
                     {showAnswer && isCorrect && <CheckCircle2 size={16} color="#10B981" />}
                   </div>
                 );
@@ -306,13 +309,13 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               marginTop: '14px',
               border: '1px solid rgba(16, 185, 129, 0.2)'
             }}>
-              <div style={{ fontWeight: 700, color: '#34D399', fontSize: '0.92rem', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <CheckCircle2 size={16} color="#10B981" /> Correct Answer: <span style={{ color: '#FFF' }}>{currentAText}</span>
+              <div style={{ fontWeight: 700, color: '#34D399', fontSize: '0.92rem', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <CheckCircle2 size={16} color="#10B981" /> Correct Answer: <span style={{ color: '#FFF' }}><MathText text={currentAText} /></span>
               </div>
               {question.rationale && (
-                <div style={{ fontSize: '0.88rem', color: '#94A3B8', display: 'flex', gap: '8px', marginTop: '6px' }}>
+                <div style={{ fontSize: '0.88rem', color: '#94A3B8', display: 'flex', gap: '8px', marginTop: '6px', lineHeight: 1.5 }}>
                   <HelpCircle size={16} color="#818CF8" style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <span><strong style={{ color: '#CBD5E1' }}>Rationale:</strong> {question.rationale}</span>
+                  <span><strong style={{ color: '#CBD5E1' }}>Rationale:</strong> <MathText text={question.rationale} /></span>
                 </div>
               )}
             </div>

@@ -24,6 +24,7 @@ import {
   FileCheck,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { MathText } from '../components/MathText';
 
 interface AdminPageProps {
   token: string | null;
@@ -1615,14 +1616,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   }}
                 >
                   <div style={{ fontWeight: 700, color: '#F8FAFC', marginBottom: '6px' }}>
-                    Q{idx + 1}. {q.question_text}
+                    Q{idx + 1}. <MathText text={q.question_text || ''} />
                   </div>
                   <div style={{ color: '#34D399', fontSize: '0.8rem', fontWeight: 600 }}>
-                    Answer: {q.answer_text}
+                    Answer: <MathText text={q.answer_text || ''} />
                   </div>
                   {q.rationale && (
                     <div style={{ color: '#94A3B8', fontSize: '0.76rem', marginTop: '4px' }}>
-                      Rationale: {q.rationale}
+                      Rationale: <MathText text={q.rationale} />
                     </div>
                   )}
                 </div>

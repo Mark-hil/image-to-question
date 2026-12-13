@@ -547,7 +547,13 @@ class UltimateOCRService:
                     direct_text += page_text.strip() + "\n\n"
             
             if direct_text and len(direct_text.strip()) > 30:
-                cleaned_text = self.ultimate_text_correction(direct_text.strip())
+                raw_direct = direct_text.strip()
+                # Preserve exact digits, equations, and symbols for digital PDFs
+                # (avoid OCR-only character substitution rules like 0->O, 1->l, 5->S)
+                if self._contains_math_or_clean_digital_text(raw_direct):
+                    cleaned_text = re.sub(r'\n{3,}', '\n\n', raw_direct)
+                else:
+                    cleaned_text = self.ultimate_text_correction(raw_direct)
                 return {
                     "text": cleaned_text,
                     "description": f"Extracted text from {os.path.basename(pdf_path)} (pages {start_idx+1}-{end_idx})",
@@ -555,7 +561,7 @@ class UltimateOCRService:
                     "full_text": cleaned_text
                 }
             
-            # If no or minimal direct text (e.g. scanned PDF), render pages to images and OCR
+            # If no or minimal direct text (e.g. scanned PDF), render pages to images and extract via Vision/OCR
             return await self._ocr_pdf_images(doc, pdf_path, start_idx, end_idx)
         
         except Exception as e:
@@ -566,14 +572,23 @@ class UltimateOCRService:
                 "confidence": "error"
             }
     
+    @staticmethod
+    def _contains_math_or_clean_digital_text(text: str) -> bool:
+        """Detect math notation or clean digital PDF text where OCR digit-to-letter swaps would corrupt content."""
+        if re.search(r'[=+\-×÷±≤≥≠≈√∫∑∏πθαβγΔ∞^]|\\frac|\\sqrt|\b(sin|cos|tan|log|ln|lim)\b|\b\d+[a-zA-Z]\b', text):
+            return True
+        # Digital PDFs extracted via PyMuPDF generally have clean alphanumeric ratios; preserve digits
+        return True
+
     async def _ocr_pdf_images(self, doc, pdf_path: str, start_idx: int = 0, end_idx: int = 15) -> Dict[str, str]:
-        """Render PDF pages within page_range to images and run OCR in parallel."""
+        """Render scanned PDF pages to images and extract text/math via Vision LLM (with Tesseract fallback)."""
         import fitz
+        from services import vision_service
         image_tasks = []
         temp_paths = []
         
-        # Limit max pages per batch to 20 for OCR
-        sliced_end = min(end_idx, start_idx + 20)
+        # Limit max pages per batch to 15 for image-based extraction
+        sliced_end = min(end_idx, start_idx + 15)
         for page_num in range(start_idx, sliced_end):
             page = doc[page_num]
             # Render full page as image at 150 DPI
@@ -582,7 +597,12 @@ class UltimateOCRService:
             pix.save(temp_path)
             temp_paths.append(temp_path)
             
-            task = self.extract_text_from_image(temp_path)
+            # Prefer Groq Vision for first 8 pages (handles math equations, diagrams, and handwriting),
+            # falling back automatically to Tesseract inside extract_text_and_description_with_vision.
+            if (page_num - start_idx) < 8:
+                task = vision_service.extract_text_and_description_with_vision(temp_path)
+            else:
+                task = self.extract_text_from_image(temp_path)
             image_tasks.append(task)
         
         if image_tasks:
